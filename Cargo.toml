@@ -1,27 +1,11 @@
 # Copyright (C) 2019 Intel Corporation. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-[workspace]
-members = ["crates/wamr-sys"]
-exclude = [
-    "examples/wasi-hello",
-    "resources/test/gcd",
-    "resources/test/add-extra",
-    ".devcontainer",
-    ".github",
-]
-resolver = "2"
-
-[workspace.package]
-edition = "2021"
-license = "Apache-2.0 WITH LLVM-exception"
-authors = ["The WAMR Project Developers"]
-
 [package]
 name = "wamr-rust-sdk"
 description = "The Rust SDK of WAMR"
-license.workspace = true
-edition.workspace = true
+license = "Apache-2.0 WITH LLVM-exception"
+edition = "2021"
 repository = "https://github.com/bytecodealliance/wamr-rust-sdk"
 version = "1.0.0"
 readme = "README.md"

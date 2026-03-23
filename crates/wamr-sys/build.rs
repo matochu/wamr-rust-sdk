@@ -58,7 +58,20 @@ fn get_feature_flags() -> (String, String, String, String, String, String) {
     } else {
         "0"
     };
-    let enable_llvm_jit = if cfg!(feature = "llvmjit") { "1" } else { "0" };
+    // `llvmjit` is an optional feature, but enabling it without a bundled LLVM tree breaks
+    // `cargo clippy --all-features` / fast CI. Only turn on ORC JIT when the path is provided.
+    let enable_llvm_jit = if cfg!(feature = "llvmjit")
+        && env::var("LLVM_LIB_CFG_PATH")
+            .map(|p| !p.is_empty())
+            .unwrap_or(false)
+    {
+        "1"
+    } else {
+        if cfg!(feature = "llvmjit") {
+            println!("cargo:warning=wamr-sys: llvmjit requested but LLVM_LIB_CFG_PATH unset; building WAMR without LLVM ORC JIT");
+        }
+        "0"
+    };
     let enable_multi_module = if cfg!(feature = "multi-module") {
         "1"
     } else {
@@ -162,6 +175,13 @@ fn setup_config(
         cfg.define("WAMR_BH_VPRINTF", &bh_vprintf);
     }
 
+    // Disable cmake crate default --target flags for GCC toolchain.
+    // arm-linux-gnueabihf-gcc rejects --target=..., but toolchain file already defines compiler/arch.
+    if env::var("CMAKE_TOOLCHAIN_FILE").is_ok() {
+        cfg.no_default_flags(true);
+        cfg.cflag("-fPIC").cxxflag("-fPIC").asmflag("-fPIC");
+    }
+
     cfg
 }
 
@@ -178,6 +198,24 @@ fn build_wamr_libraries(wamr_root: &PathBuf) {
 }
 
 fn build_wamrc(wamr_root: &Path) {
+    // Skip wamrc build for cross-compilation (wamrc is host tool, not needed for target)
+    let target = env::var("TARGET").unwrap();
+    let host = env::var("HOST").unwrap();
+    if target != host {
+        println!(
+            "cargo:warning=Skipping wamrc build for cross-compilation (target: {}, host: {})",
+            target, host
+        );
+        return;
+    }
+
+    // wamrc links against a WAMR-bundled LLVM tree; skip when unset so `cargo clippy` / `cargo check`
+    // on developer machines and in CI fast gates can proceed without a local LLVM build.
+    let Ok(llvm_dir) = env::var("LLVM_LIB_CFG_PATH") else {
+        println!("cargo:warning=Skipping wamrc build (LLVM_LIB_CFG_PATH not set)");
+        return;
+    };
+
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let wamrc_build_path = out_dir.join("wamrcbuild");
 
@@ -187,7 +225,7 @@ fn build_wamrc(wamr_root: &Path) {
     Config::new(&wamr_compiler_path)
         .out_dir(wamrc_build_path)
         .define("WAMR_BUILD_WITH_CUSTOM_LLVM", "1")
-        .define("LLVM_DIR", env::var("LLVM_LIB_CFG_PATH").expect("LLVM_LIB_CFG_PATH isn't specified in config.toml"))
+        .define("LLVM_DIR", &llvm_dir)
         .build();
 }
 
